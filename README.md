@@ -72,6 +72,8 @@
 
 `Track.wrap()` をクランプにしたとき、`main.ts` の地名表示だけは壊れます。あちらは `wrap(player.trackIdx - l.idx)` で「通過した直後か」を見ていて、クランプすると後ろのラベルの差がすべて 0 になり、スタート直後に全地名が一斉に出ます。一本道では素の差で判定します。
 
+両端の地名は「通過した直後」が無いので、出す範囲をずらしています（`main.ts` の `START_SPAN` と `GOAL_LEAD`）。スタートの福山駅はグリッドがその先に並んで通過しないので発走したらすぐ、ゴールの常夜燈は着いて 2.5 秒でリザルト画面に隠れるので手前 100m で出します（下の「経由地の紹介の看板」）。
+
 コースを変えるときは `tools/route_vias.json` を直して次を順に実行します。
 
 ```bash
@@ -315,6 +317,16 @@ trystero 0.25 は同じ appId なら部屋をまたいで WebRTC 接続を共有
 
 位置は `data/landmarks.json` にあり、`tools/build_rail.mjs` が `data/rail.json` の `landmarks` へ埋め込みます。
 
+## 経由地の紹介の看板
+
+経由地（福山駅・入船町・福山城・草戸稲荷神社・草戸町・芦田川大橋・水呑町・田尻町・鞆の浦・鞆の浦 常夜燈）を通ると、写真と短い紹介文を載せた大きな看板が画面の右に 4.5 秒出ます（スマホでは左上に横長で）。地名の帯はこの看板に置き換わります（「列車に接触!」などの知らせには帯を使います）。
+
+- **写真は Wikimedia Commons の自由ライセンスのもの**です（CC0・CC BY・CC BY-SA）。看板の下に撮影者とライセンスを出し、元の写真・撮影者・加工内容は [DATA_LICENSE.md](DATA_LICENSE.md) にまとめてあります。Commons にコース沿いの写真が無い入船町・水呑町・田尻町は、このゲームの画面で代えています（入船町と田尻町は上空から進む向きを、水呑町は追従カメラで看板ゲートを写したもの）。草戸町の写真は草戸稲荷から芦田川を望んだもので、経由地の点から 1.5km ほど上流で撮られています。
+- **一本道なので両端だけ出し方が違います。** スタートの福山駅はグリッドが駅の先に並ぶので発走と同時に、ゴールの常夜燈は着くとリザルト画面になるので手前 100m で出します（「周回しないコース」の項）。
+- 写真は `public/photos/` の 800×450（16:9）の JPEG（10 枚で 870KB ほど）。読み込みが終わった後に先に読んでおくので、看板が出たときに写真が空のままにはなりません。
+- 紹介文と写真の対応は `src/places.ts` の `PLACES`（キーは `data/course.json` の経由地の `name`）。紹介文は、この README のコースの説明と走行線（鞆の浦までの距離など）、Commons の写真の説明をもとにしています。
+- 写真を差し替えるときは、Commons で自由ライセンスか確かめてから 16:9 に切り抜いて縮め、`PLACES` の `credit` と DATA_LICENSE.md の表を直してください。
+
 ## 公園
 
 福山城公園・五本松公園・芦田川緑地かわまち広場・水辺公園など 11 か所、樹木 580 本を芝生と樹木で再現しています（`src/parks.ts` と `data/parks.json`）。PLATEAU には公園の輪郭が無いので、OpenStreetMap の輪郭を `tools/fetch_parks.mjs` → `tools/build_parks.mjs` で取り込み、コースから 400m 以内・面積 2000m² 以上のものだけを残しています。福山城の内堀は近代に埋め立てられていて DEM にも水面が無いので、濠を掘り直す処理は使っていません（`moat: null`）。
@@ -541,7 +553,9 @@ src/net.ts        オンライン対戦 (サーバー無しの P2P, WebRTC) と�
 src/i18n.ts       日本語 / 英語の切り替え
 src/kart.ts       カート物理・モデル・AI
 src/items.ts      アイテムボックス・コイン・オイル・ボール
-src/hud.ts        HUD・ミニマップ
+src/hud.ts        HUD・ミニマップ・経由地の紹介の看板
+src/places.ts     経由地の紹介の看板の中身 (写真・紹介文・写真のクレジット)
+public/photos/    紹介の看板の写真 (Wikimedia Commons。DATA_LICENSE.md)
 src/audio.ts      WebAudio 効果音
 src/main.ts       シーン構築・レース進行
 ```
@@ -583,5 +597,6 @@ SRC=videos/clips9x16 node tools/clips_to_mp4.mjs videos/fukuyama-kart-promo-9x16
 | --- | --- |
 | ソースコード (`src/`, `tools/`, `index.html`) | MIT — [LICENSE](LICENSE) |
 | 3D 都市データ (`public/data/`, `data/`) | CC BY 4.0 — [DATA_LICENSE.md](DATA_LICENSE.md) |
+| 経由地の紹介の看板の写真 (`public/photos/`) | 写真ごとに CC0・CC BY・CC BY-SA — [DATA_LICENSE.md](DATA_LICENSE.md) |
 
 データの出典は国土交通省「3D都市モデル（Project PLATEAU）福山市（2020年度）」、ルート計画・鉄道の線形・公園と水面の輪郭は © OpenStreetMap contributors (ODbL) です。加工内容の一覧は [DATA_LICENSE.md](DATA_LICENSE.md) にあります。

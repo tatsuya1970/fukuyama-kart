@@ -14,6 +14,7 @@ import { buildRail, type RailSystem } from './rail';
 import { Parks } from './parks';
 import { buildJoyato, buildBentenjima, buildAshidaBridge, landmarkBlocksBuilding } from './landmarks';
 import { loadLod2 } from './lod2';
+import { PLACES, preloadPlacePhotos } from './places';
 import { rng, lerp, clamp, assetUrl, WAYPOINTS, llToXZ } from './geo';
 import { resolveQuality, saveQuality, allPresets, type QualityLevel } from './quality';
 import { t, lang, isJa, setLang, applyDomLang } from './i18n';
@@ -358,6 +359,8 @@ async function main() {
   let raceTime = 0;
   let countdown = 0;
   let lastLabel = -1;
+  // 一本道の両端の看板を出す範囲 (サンプル数。1 サンプル 2m)。下の「地名表示」を参照
+  const START_SPAN = 40, GOAL_LEAD = 50;
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
   let camFov = 70;
 
@@ -400,6 +403,7 @@ async function main() {
 
   loaded = true;
   report('load', 'ready', { ms: Math.round(performance.now()) });
+  preloadPlacePhotos();   // 紹介の看板の写真 (10 枚で 870KB ほど)。読み込みの後で、発走までに
   startBtn.disabled = false;
   startBtn.textContent = t('btn.solo');
   setupRankingButton();   // トップ画面のランキングのボタン
@@ -1012,12 +1016,21 @@ async function main() {
     // 順位
     const order = [...karts].sort((a, b) => (a.finished && b.finished) ? a.finishTime - b.finishTime : a.finished ? -1 : b.finished ? 1 : b.progress - a.progress);
     order.forEach((k, i) => (k.rank = i + 1));
-    // 地名表示 (通過した直後の数サンプルだけ出す)。
+    // 地名表示 (通過した直後の数サンプルだけ出す)。紹介のある経由地は、写真付きの看板を出す (src/places.ts)。
     // 周回コースでは index の差を循環させるが、一本道では Track.wrap が両端で
     // 止めてしまい、後ろのラベルの差がすべて 0 になる。素の差で判定する。
+    // 一本道の両端には「通過した直後」が無いので範囲をずらす。スタートの福山駅 (index 0) は
+    // グリッドがその先 (index 9〜24) に並んで通過しないので、発走したらすぐ出す。
+    // ゴールの常夜燈 (末尾) は着いて 2.5 秒でリザルト画面に隠れるので、手前 100m で出す
     for (const l of track.labels) {
       const d = track.open ? player.trackIdx - l.idx : track.wrap(player.trackIdx - l.idx);
-      if (d >= 0 && d < 6 && lastLabel !== l.idx && racing) { lastLabel = l.idx; hud.showLandmark(l.name); }
+      const from = track.open && l.idx === track.n - 1 ? -GOAL_LEAD : 0;
+      const to = track.open && l.idx === 0 ? START_SPAN : 6;
+      if (d >= from && d < to && lastLabel !== l.idx && racing) {
+        lastLabel = l.idx;
+        const place = PLACES[l.key];
+        if (place) hud.showPlace(l.name, l.sub, place); else hud.showLandmark(l.name);
+      }
     }
   }
 

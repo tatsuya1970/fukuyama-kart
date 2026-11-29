@@ -7,6 +7,7 @@
 | ソースコード（`src/`, `tools/`, `index.html`, 設定ファイル） | MIT（[LICENSE](LICENSE)） |
 | 3D 都市データ（`public/data/`, `data/` の PLATEAU 由来のもの） | CC BY 4.0（下記） |
 | OpenStreetMap 由来のデータ（`data/osm/`, `data/drawn_route.json`, `data/rail.json` の線形, `data/parks.json` と `data/water.json` の輪郭） | ODbL 1.0（下記） |
+| 経由地の紹介の看板の写真（`public/photos/`） | 写真ごとに異なる（下記。CC0・CC BY・CC BY-SA） |
 
 ## 3D 都市データ（PLATEAU）
 
@@ -45,6 +46,23 @@ CC BY 4.0 は再配布・改変・商用利用を許諾しています。本リ�
 | `data/rail.json` | 山陽新幹線・JR 山陽本線の線形 |
 | `data/water.json` | 川・池の水面の輪郭（芦田川の水面判定に使用） |
 | `data/parks.json` | 公園の輪郭（間引き済み） |
+
+## 経由地の紹介の看板の写真（Wikimedia Commons）
+
+地点を通るときに出す紹介の看板（`src/places.ts`）の写真は、Wikimedia Commons の自由ライセンスの写真を使っています。看板の下にも撮影者とライセンスを出しています。
+
+| ファイル | 地点 | 元の写真 | 撮影者 | ライセンス |
+| --- | --- | --- | --- | --- |
+| `public/photos/station.jpg` | 福山駅 | [Fukuyama Station Building (South) 20200927.jpg](https://commons.wikimedia.org/wiki/File:Fukuyama_Station_Building_(South)_20200927.jpg) | 1stfinal | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `public/photos/castle.jpg` | 福山城 | [Fukuyama Castle 2025-04.jpg](https://commons.wikimedia.org/wiki/File:Fukuyama_Castle_2025-04.jpg) | Editor0206 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `public/photos/kusadoinari.jpg` | 草戸稲荷神社 | [Kusado Inari-jinja 001.jpg](https://commons.wikimedia.org/wiki/File:Kusado_Inari-jinja_001.jpg) | Naokijp | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `public/photos/kusado.jpg` | 草戸町 | [Kusado Sengencho Site, gaikan-3.jpg](https://commons.wikimedia.org/wiki/File:Kusado_Sengencho_Site,_gaikan-3.jpg) | Saigen Jiro | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `public/photos/ashida.jpg` | 芦田川大橋 | [Ashidakawa Bridge.jpg](https://commons.wikimedia.org/wiki/File:Ashidakawa_Bridge.jpg) | Carpkazu | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `public/photos/tomo.jpg` | 鞆の浦 | [Tomonoura viewed from Taishiden.jpg](https://commons.wikimedia.org/wiki/File:Tomonoura_viewed_from_Taishiden.jpg) | Saigen Jiro | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `public/photos/joyato.jpg` | 鞆の浦 常夜燈 | [鞆の浦 - panoramio (6).jpg](https://commons.wikimedia.org/wiki/File:%E9%9E%86%E3%81%AE%E6%B5%A6_-_panoramio_(6).jpg) | 伊部リコ（Panoramio から転載） | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `public/photos/irifune.jpg`, `minomi.jpg`, `tajiri.jpg` | 入船町・水呑町・田尻町 | このゲームの画面（Commons にコース沿いの写真が無いため） | — | 上の PLATEAU・OpenStreetMap のデータから描画したもの（出典は上記） |
+
+加工内容: どれも 800×450（16:9）に切り抜いて縮め、JPEG で書き出しています（色や中身は変えていません）。切り抜いた写真は元の写真と同じライセンスです。CC BY-SA の写真を使う場合は、同じライセンスで公開してください。
 
 ## PLATEAU・OSM 由来ではない要素
 
