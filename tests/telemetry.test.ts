@@ -188,6 +188,20 @@ describe('本番の記録のまとめ (tools/telemetry_report.mjs)', () => {
     expect(r.markdown).toContain('- 状況: 開いてから 中央値 147 秒 / 画面: `race` ×2, `title` / 描いたフレーム 中央値 9000 / 戻るのを待った時間 中央値 10 秒');
     expect(r.markdown).toContain('- 描画: 大きさ `2160x1350` ×2, `[x](https://e.example)` / テクスチャ 中央値 40 枚 / ジオメトリ 中央値 900 個 / GPU `Apple GPU` ×3');
   });
+  it('起動の失敗には、開いてから何秒で失敗したかを添える', () => {
+    const boot = (message: string, at: unknown) => ({
+      kind: 'error', event: 'boot', data: { message }, at, path: '/', ua: 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36', lang: 'en', t: 1_700_000_000_000,
+    });
+    const one = summarize([boot('script load: https://x/assets/index-a.js', 412)]);
+    expect(one.markdown).toContain('`error/boot: script load: https://x/assets/index-a.js` — 1 件');
+    expect(one.markdown).toContain('- ブラウザ: Chrome (PC)\n- 状況: 開いてから 0.4 秒\n');
+    // 数でないもの (改造したページから) と 0 (Worker が数でない at に入れる値) は数えない
+    const many = summarize([boot('not started', 31000), boot('not started', 95000), boot('not started', 62000), boot('not started', 0), boot('not started', '5')]);
+    expect(many.markdown).toContain('- 状況: 開いてから 中央値 62.0 秒 (31.0 秒 〜 95.0 秒)');
+    expect(summarize([boot('x', 0)]).markdown).not.toContain('開いてから');
+    // 起動の失敗でない例外には添えない
+    expect(summarize([uncaught('x')]).markdown).not.toContain('開いてから');
+  });
   it('WebGL が使えない環境は通知せず、ほかの記録に理由と WebGL1・WebGL2 の可否の内訳を添える', () => {
     const fail = (message: string, data: Record<string, unknown>) => ({ kind: 'gl', event: 'unavailable', data: { message, ...data }, at: 900 });
     const blocked = 'Web page caused context loss and was blocked';

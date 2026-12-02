@@ -16,6 +16,7 @@
 // 記録は誰でも送れるので、利用者から来た値は Issue にコードとして載せる (code / codeBlock。リンクや @メンションにしない)。
 // 文の中の URL のクエリとメールアドレスは伏せる (Worker も保存の前に伏せるが、それより前に保存された記録もあるので)。
 // 管理用の口でランキングを変えた記録 (kind 'admin'。Worker の auditAdmin が書く) も通知する。
+// 起動の失敗 (error/boot) には開いてから何秒で失敗したか、WebGL の喪失には画面や GPU などの手がかりを添える。
 
 import { appendFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -190,6 +191,7 @@ function errorSection(errors) {
     // browserOf は決まった名前しか返さないので、コードにしない
     lines.push(`- ブラウザ: ${show(tally(items.map(r => browserOf(r.ua))), 4, String)}`);
     if (items[0].kind === 'gl') lines.push(...glHints(items));
+    if (items[0].kind === 'error' && items[0].event === 'boot') lines.push(...bootHints(items));
     const where = tally(items.map(r => r.data?.where).filter(Boolean));
     if (where.length) lines.push(`- 場所: ${show(where, 2)}`);
     const stack = items.map(r => r.data?.stack).find(s => typeof s === 'string' && s);
@@ -198,6 +200,22 @@ function errorSection(errors) {
   });
   if (sorted.length > MAX_GROUPS) lines.push(`(ほか ${sorted.length - MAX_GROUPS} 種類)`, '');
   return lines;
+}
+
+/**
+ * 起動の失敗 (index.html の起動の見張りが送る error/boot) に添える、開いてから何秒で失敗したか。無ければ空。
+ * 本体の JS を取りに行けなかった (script load) とき、1 秒も経たずなら取りに行く前に止められた
+ * (拡張機能・会社のフィルタ・オフラインなど)、長ければ遅い回線で途中で切れた・クローラーが取得を
+ * 打ち切った、を見分ける手がかりになる。動き出さない (not started / script not fetched) は
+ * 30 秒ごとの見張りで出るので 30 秒以上になる。
+ * 数は number 型のものだけ使い、0 (Worker が数でない at に入れる値) は除く
+ */
+function bootHints(items) {
+  const at = items.map(r => r.at).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+  if (!at.length) return [];
+  const sec = ms => `${(ms / 1000).toFixed(1)} 秒`;
+  if (at.length === 1) return [`- 状況: 開いてから ${sec(at[0])}`];
+  return [`- 状況: 開いてから 中央値 ${sec(median(at))} (${sec(at[0])} 〜 ${sec(at[at.length - 1])})`];
 }
 
 /**
