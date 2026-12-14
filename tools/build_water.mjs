@@ -1,6 +1,7 @@
-// OpenStreetMap の水面の輪郭 (data/osm/water_raw.json) を data/water.json にまとめる。
-//   node tools/fetch_water.mjs && node tools/build_water.mjs
-// tools/convert_citygml.mjs がこれを読んで、DEM の標高では見分けられない川の水面を
+// OpenStreetMap の水面の輪郭 (data/osm/water_raw.json) と、海岸線・水路の線
+// (data/osm/water_lines_raw.json) を data/water.json にまとめる。
+//   node tools/fetch_water.mjs && node tools/extract_water_lines.mjs <地域ファイル> && node tools/build_water.mjs
+// tools/convert_citygml.mjs がこれを読んで、DEM の標高では見分けられない水面を
 // 水にする。リレーション (マルチポリゴン) の outer は端点でつないで環にする。
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -47,9 +48,19 @@ const out = polys.map(p => ({
   name: p.name,
   ring: p.ring.slice(0, -1).map(q => [+q.lat.toFixed(6), +q.lon.toFixed(6)]),
 }));
+// 海岸線は海と陸の境の線、水路は中心線。どちらも多角形ではなく折れ線のまま持つ。
+// 暗渠 (tunnel) は地面の下なので入れない。
+const lines = JSON.parse(readFileSync('data/osm/water_lines_raw.json', 'utf8')).elements;
+const pts = e => e.geometry.map(q => [+q.lat.toFixed(6), +q.lon.toFixed(6)]);
+const coastlines = lines.filter(e => e.tags.natural === 'coastline').map(pts);
+const channels = lines.filter(e => e.tags.waterway && !(e.tags.tunnel && e.tags.tunnel !== 'no') && e.tags.covered !== 'yes').map(pts);
+
 writeFileSync('data/water.json', JSON.stringify({
-  comment: '川・池の水面の輪郭 ([緯度, 経度] の閉じない多角形)。輪郭は OpenStreetMap (ODbL)。tools/build_water.mjs が生成。',
+  comment: '川・池の水面の輪郭 (polygons, [緯度, 経度] の閉じない多角形)、海岸線 (coastlines, 進む向きの右が海の折れ線)、水路の中心線 (channels, 折れ線)。OpenStreetMap (ODbL)。tools/build_water.mjs が生成。',
   polygons: out,
+  coastlines,
+  channels,
 }));
+console.log(`海岸線 ${coastlines.length} 本 / 水路 ${channels.length} 本`);
 console.log(`水面 ${out.length} 面 / 頂点 ${out.reduce((s, p) => s + p.ring.length, 0)}`);
 for (const p of out.filter(p => p.ring.length > 30)) console.log(`  ${p.name || '(無名)'} ${p.ring.length} 点`);

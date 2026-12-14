@@ -106,7 +106,7 @@ node tools/export_course_geo.mjs   # 地図用の書き出し
 | 建築物モデル `bldg` (LOD2) | コース沿い 150m の 1,104 棟。**PLATEAU の実写テクスチャ**（航空写真由来）をそのまま使用。福山城天守もここに含まれる |
 | 建築物モデル `bldg` (LOD1 Solid) | LOD2 の範囲外（57,645 棟）。高さ・用途からプロシージャル生成した壁面テクスチャを貼付 |
 | 交通（道路）モデル `tran` (LOD1) | 走行線の探索と地面テクスチャの道路面（11,503 面） |
-| 地形モデル `dem` (LOD1 TIN) | 5m グリッドの標高マップ（1194×2931）。瀬戸内海・芦田川を水面として判定し、橋を自動生成 |
+| 地形モデル `dem` (LOD1 TIN) | 5m グリッドの標高マップ（1194×2931）。瀬戸内海・芦田川・水路を水面として判定し、橋を自動生成 |
 
 出典: 国土交通省 PLATEAU「3D都市モデル（Project PLATEAU）福山市（2020年度）」(CC BY 4.0)
 
@@ -136,16 +136,29 @@ node tools/export_course_geo.mjs   # 地図用の書き出し
 
 DEM は 2 次メッシュ 513342 / 513343 / 513352 / 513353 / 513362 / 513363 の 6 枚（計 11GB）です（北緯 34.500 を越える版のコースを試したときに 2 次メッシュ 1 段ぶん北まで取ったもので、今のコースだけなら 4 枚で足ります）。読むのに十数分かかるので、格子に落とした結果を `data/dem_grid.bin` にキャッシュし、`ONLY_TERRAIN=1 node tools/convert_citygml.mjs` で水面判定だけやり直せます。
 
-市街地は標高 2〜4m、河口の埋立地（箕島・水呑の新田）でも 1.5m 以上あるので、水面のしきい値は松江版と同じで足ります。
+**福山の水面は標高では決められません。** 芦田川の東の街と水呑町の一部は干拓地で、標高が -0.6〜0.4m しかありません。一方で海面は DEM に 0m（鞆の沖）や 0.8m 前後（芦田川の河口〜田尻の沖）の面として入っています。つまり街のほうが海より低い所があり、「低ければ水」とすると街が沈んで海が陸になります（2026-12 までは松江版と同じ「0.3m 未満は水」で、街 9.9km² が海に、海 1.2km² が陸になっていました）。そこで、地図の線（`data/water.json`、OpenStreetMap）で決めます。
 
 | 条件 | 判定 |
 | --- | --- |
-| DEM 欠測、または標高 0.3m 未満 | 水面（瀬戸内海は DEM が欠測） |
-| 標高 0.3〜0.6m で水面から 10m 以内 | 水面（護岸の縁） |
-| 海の中に残った小さな陸で最高点 1.5m 未満 | 水面（浅瀬のノイズ） |
-| **OpenStreetMap の水面の輪郭の中で、標高 6m 未満** | 水面（下記） |
+| 海岸線の海側で、標高 1.2m 未満 | 海。1.2m 以上は防波堤・岩、0.6m 以上で隣との差が 0.8m を越える急斜面は護岸として陸に残す |
+| 海に続く標高 0.3m 未満の所で、海岸線から 60m 以内、かつ鞆の沖の海面（DEM にちょうど 0.00m の平らな面で入っている）から 40m 以内 | 海（海岸線が粗く、入り江の口を横切っている所） |
+| 水面の輪郭の中で、標高 6m 以下 | 川・池。芦田川は河口堰で水位が T.P. 1.8m に保たれていて、標高では市街地と見分けられない |
+| 水路の線から 15m 以内で、周り（105m 四方の中央値）より 0.6m 以上低い標高 0.3m 未満の溝。50 セル以上 | 干拓地の水路。コースは 13.05km で水呑町の水路を渡る |
+| DEM 欠測 | 海（沖だけが欠測） |
+| 海の中に残った小さな陸で最高点 1.5m 未満 | 海（浅瀬のノイズ） |
+| それ以外 | どれだけ低くても陸 |
 
-**芦田川は標高だけでは水面と見分けられません。** 河口堰で水位が T.P. 1.8m に保たれていて、市街地（2〜4m）とほとんど変わらないためです。しきい値を上げると街が水没するので、OpenStreetMap の水面の輪郭（`data/water.json`、`tools/fetch_water.mjs` → `tools/build_water.mjs`）を重ねて水にしています。6m の上限を付けてあるのは、DEM に入っている橋の桁面まで沈めないためです。これで芦田川大橋が橋として立ち上がります（`Track.bridge`）。
+海岸線の海側かどうかは、海岸線を壁として格子を領域に分け、線の右（海）と左（陸）に落ちた点の多数決で決めます（呉版と同じ）。川の 6m の上限は、DEM に入っている橋の桁面まで沈めないためです。これで芦田川大橋が橋として立ち上がります（`Track.bridge`）。海沿いの護岸を海にすると、路肩の数マスのせいで路面が橋とみなされて 1m 持ち上がるので、急斜面は陸に残します。
+
+ゲームは標高 -0.4m に 1 枚の水面を敷くので（`Terrain.WATER_LEVEL`）、それより低い街は -0.1m まで持ち上げて書き出します（`LAND_MIN_H`）。
+
+海岸線と水路は、[Geofabrik の中国地方の地域ファイル](https://download.geofabrik.de/asia/japan/chugoku.html)（約 240MB）から `tools/extract_water_lines.mjs` で取り出します。水面を作り直す手順:
+
+```bash
+node tools/extract_water_lines.mjs <chugoku-latest.osm.pbf>   # → data/osm/water_lines_raw.json
+npm run data:water                                            # → data/water.json
+ONLY_TERRAIN=1 node tools/convert_citygml.mjs                 # → public/data/terrain.bin
+```
 
 コースが丘を切り通す所（芦田川東岸の段丘、鞆へ下る坂など）は DEM の斜面が路面より高く、地形が路面にはみ出します。`Terrain.flattenAlong` が走行線沿いの地形を路面の下まで削り、外側を 0.8 の勾配で元の斜面へ戻しています。
 
@@ -337,7 +350,8 @@ trystero 0.25 は同じ appId なら部屋をまたいで WebRTC 接続を共有
 npm install
 npm run data:download                 # PLATEAU CityGML を data/citygml/ に (建物・道路 1.5GB + DEM 11GB)
 node tools/fetch_osm.mjs              # ルート計画用の OSM 道路・鉄道
-npm run data:water                    # 水面の輪郭 (芦田川) → data/water.json
+node tools/extract_water_lines.mjs <chugoku-latest.osm.pbf>   # 海岸線と水路 (Geofabrik の地域ファイルから)
+npm run data:water                    # 水面の輪郭 (芦田川) と合わせて → data/water.json
 npm run data:parks                    # 公園の輪郭 → data/parks.json
 npm run data:rail                     # 鉄道の線形 → data/rail.json
 npm run data:convert                  # 地形・道路・LOD1 建物 (初回は DEM の読み込みに十数分)
@@ -501,7 +515,7 @@ data/rail.json             鉄道・軌道・ランドマークの実在位置
 data/parks.json            公園の輪郭 (OSM)
 data/osm/fukuyama.json     ルート計画用の OSM 道路・鉄道 (tools/fetch_osm.mjs)
 data/landmarks.json        ランドマークの実在位置 (build_rail.mjs が rail.json へ埋める)
-data/water.json            水面の輪郭 (OSM)
+data/water.json            水面の輪郭・海岸線・水路の線 (OSM)
 tools/download_plateau.mjs PLATEAU CityGML ダウンロード
 tools/fetch_osm.mjs        ルート計画用の OSM 道路・鉄道を取得
 tools/route_vias.json      コースの経由地 (道路の絞り込み・OSM で切れている所の手動接続つき)
@@ -509,7 +523,8 @@ tools/plan_route_osm.mjs   経由地を OSM の道路網でつなぎ data/drawn_
 tools/fetch_rail.mjs       鉄道の線形を OSM から取得
 tools/build_rail.mjs       OSM の way をつないで data/rail.json を作る
 tools/fetch_water.mjs      水面の輪郭を OSM から取得
-tools/build_water.mjs      リレーションの outer を環にして data/water.json を作る
+tools/extract_water_lines.mjs 海岸線と水路の線を OSM の地域ファイル (.osm.pbf) から取り出す
+tools/build_water.mjs      リレーションの outer を環にし、海岸線・水路と合わせて data/water.json を作る
 tools/fetch_parks.mjs      公園の輪郭を OSM から取得
 tools/build_parks.mjs      コース沿いの公園だけ残して data/parks.json を作る
 tools/triangulate.mjs      多角形の三角形分割 (LOD2 で使用)

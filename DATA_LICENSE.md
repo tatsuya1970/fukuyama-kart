@@ -6,7 +6,7 @@
 | --- | --- |
 | ソースコード（`src/`, `tools/`, `index.html`, 設定ファイル） | MIT（[LICENSE](LICENSE)） |
 | 3D 都市データ（`public/data/`, `data/` の PLATEAU 由来のもの） | CC BY 4.0（下記） |
-| OpenStreetMap 由来のデータ（`data/osm/`, `data/drawn_route.json`, `data/rail.json` の線形, `data/parks.json` と `data/water.json` の輪郭） | ODbL 1.0（下記） |
+| OpenStreetMap 由来のデータ（`data/osm/`, `data/drawn_route.json`, `data/rail.json` の線形, `data/parks.json` の輪郭、`data/water.json` の輪郭・海岸線・水路） | ODbL 1.0（下記） |
 | 経由地の紹介の看板の写真（`public/photos/`） | 写真ごとに異なる（下記。CC0・CC BY・CC BY-SA） |
 
 ## 3D 都市データ（PLATEAU）
@@ -26,7 +26,7 @@
 | `public/data/lod2_atlas_*.jpg` | 建築物モデル `bldg` (LOD2) のテクスチャ | 1,241 棟分の個別画像を 112px に縮めて 4096px のアトラス 2 枚へ再配置。航空写真に写らずベタ塗りになっている壁面のみ合成テクスチャへ差し替え |
 | `public/data/buildings.json` | 建築物モデル `bldg` (LOD1 Solid) | フットプリントと高さを抽出 |
 | `public/data/roads.json` | 交通（道路）モデル `tran` (LOD1) | 道路面ポリゴンを抽出 |
-| `public/data/terrain.bin`, `terrain.json` | 地形モデル `dem` (LOD1 TIN) | 5m グリッドの標高マップへリサンプル。水面を判定（芦田川は OSM の輪郭を併用） |
+| `public/data/terrain.bin`, `terrain.json` | 地形モデル `dem` (LOD1 TIN) | 5m グリッドの標高マップへリサンプル。水面を判定（OSM の海岸線・水面の輪郭・水路の線を併用） |
 | `data/course_path.json` | 交通（道路）モデル `tran` (LOD1) | 道路面上を A* 探索して得た走行線 |
 | `public/course.geojson`, `.kml`, `.gpx` | 同上 | 走行線を地図用フォーマットへ書き出し |
 
@@ -42,9 +42,10 @@ CC BY 4.0 は再配布・改変・商用利用を許諾しています。本リ�
 | --- | --- |
 | `data/osm/fukuyama.json` | 道路・鉄道の取得結果（`tools/fetch_osm.mjs`） |
 | `data/osm/rail_raw.json`, `parks_raw.json`, `water_raw.json` | 鉄道・公園・水面の取得結果（`tools/fetch_rail.mjs` ほか） |
+| `data/osm/water_lines_raw.json` | 海岸線と水路の線（Geofabrik の地域ファイルから `tools/extract_water_lines.mjs` で抽出） |
 | `data/drawn_route.json` | 経由地を OSM の道路網でつないだ案内線。走行線の探索（A*）の重みにだけ使い、走行線そのものは PLATEAU の道路面の上にある |
 | `data/rail.json` | 山陽新幹線・JR 山陽本線の線形 |
-| `data/water.json` | 川・池の水面の輪郭（芦田川の水面判定に使用） |
+| `data/water.json` | 川・池の水面の輪郭、海岸線、水路の線（水面の判定に使用） |
 | `data/parks.json` | 公園の輪郭（間引き済み） |
 
 ## 経由地の紹介の看板の写真（Wikimedia Commons）

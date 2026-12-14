@@ -255,18 +255,141 @@ if (!cached) {
   console.log('dem triangles used', tri);
 }
 
-// 水面判定 (福山): 瀬戸内海は DEM が欠測、芦田川の水面は標高 0m 前後で入っている。
-// 市街地は 2-4m、河口の埋立地 (箕島・水呑の新田) でも 1.5m 以上あるので、松江と
-// 同じしきい値でちょうどよい。
-//   DEM 欠測 or 標高 0.3m 未満 → 水面
-//   標高 0.3-0.6m → 水面から 2 セル (10m) 以内に限り水面 (護岸の縁)
+// 水面判定 (福山): 標高では決められない。芦田川の東の街は干拓地で標高 -0.6〜0.4m、
+// 一方で海面は DEM に 0m (鞆の沖) や 0.8m 前後 (芦田川河口〜田尻の沖) の面として入っていて、
+// 街のほうが海より低い所がある。低いほど水とみなすと街が沈み、海が陸になる。
+// そこで標高ではなく地図の線で決める。
+//   海    OpenStreetMap の海岸線の海側で標高 1.2m 未満 (それより高いのは防波堤・岩、急な斜面は護岸)。
+//         海岸線が粗い所は、海に続く入り江と磯も海
+//   川・池 OpenStreetMap の水面の輪郭の中で標高 6m 以下
+//   水路  OpenStreetMap の水路の線のそばで、周りより 0.6m 以上低い溝
+//   ほか  どれだけ低くても陸。DEM の欠測 (ほとんどが沖) だけは水
+const water = JSON.parse(readFileSync('data/water.json', 'utf8'));
 const raw = new Float32Array(W * H);
-const isWater = new Uint8Array(W * H); // 1 = 確定, 3 = 候補(縁)
+const isWater = new Uint8Array(W * H);
 for (let k = 0; k < W * H; k++) {
   if (hcnt[k] === 0) { isWater[k] = 1; raw[k] = 0; continue; }
-  const h = hsum[k] / hcnt[k];
-  raw[k] = h;
-  if (h < 0.3) isWater[k] = 1; else if (h < 0.6) isWater[k] = 3;
+  raw[k] = hsum[k] / hcnt[k];
+}
+/** 折れ線を細かく刻んで、通るセルの番号を渡す */
+function walk(line, step, fn) {
+  for (let s = 0; s + 1 < line.length; s++) {
+    const [ax, az] = toXZ(line[s][0], line[s][1]), [bx, bz] = toXZ(line[s + 1][0], line[s + 1][1]);
+    const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let q = 0; q <= m; q++) {
+      const i = Math.round((ax + (bx - ax) * q / m - xMin) / CELL), j = Math.round((az + (bz - az) * q / m - zMin) / CELL);
+      if (i >= 0 && j >= 0 && i < W && j < H) fn(i, j);
+    }
+  }
+}
+
+// 海: 海岸線を壁として格子に描いて領域に分け、OSM の約束 (線の進む向きの右が海) で
+// 領域ごとに海か陸かを多数決で決める。狭い所では線の右の点が対岸に落ちることがあるので、
+// 1 点から塗り広げてはいけない (呉版で街ごと沈んだ)。
+// 海岸線は 8 近傍でつながる線として描くので、4 近傍でつないだ領域は線を越えない。
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const seaSide = new Uint8Array(W * H); // 1 = 海岸線の海側, 2 = 海岸線のセル
+{
+  const SEA_MAX_H = 1.2; // 海面は DEM で最高 1.1m ほど。これより高い所は防波堤・岩とみなす
+  const wall = new Uint8Array(W * H);
+  for (const line of water.coastlines) walk(line, CELL / 4, (i, j) => { wall[j * W + i] = 1; });
+  const comp = new Int32Array(W * H).fill(-1);
+  let nComp = 0;
+  const stack = [];
+  for (let k0 = 0; k0 < W * H; k0++) {
+    if (wall[k0] || comp[k0] >= 0) continue;
+    comp[k0] = nComp; stack.push(k0);
+    while (stack.length) {
+      const k = stack.pop(), i = k % W, j = (k - i) / W;
+      for (const [di, dj] of N4) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+        const kk = jj * W + ii;
+        if (wall[kk] || comp[kk] >= 0) continue;
+        comp[kk] = nComp; stack.push(kk);
+      }
+    }
+    nComp++;
+  }
+  const seaVote = new Float64Array(nComp), landVote = new Float64Array(nComp);
+  const vote = (votes, x, z) => {
+    const i = Math.round((x - xMin) / CELL), j = Math.round((z - zMin) / CELL);
+    if (i < 0 || j < 0 || i >= W || j >= H) return;
+    const c = comp[j * W + i];
+    if (c >= 0) votes[c]++;
+  };
+  for (const line of water.coastlines) {
+    for (let s = 0; s + 1 < line.length; s++) {
+      const [ax, az] = toXZ(line[s][0], line[s][1]), [bx, bz] = toXZ(line[s + 1][0], line[s + 1][1]);
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 1e-6) continue;
+      // 右側の法線 (x = 東, z = 南 の座標で (-dz, dx))
+      const rx = -(bz - az) / L * CELL, rz = (bx - ax) / L * CELL;
+      const m = Math.max(1, Math.ceil(L / CELL));
+      for (let q = 0; q < m; q++) {
+        const t = (q + 0.5) / m, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        for (const off of [1.2, 2.2]) { vote(seaVote, x + rx * off, z + rz * off); vote(landVote, x - rx * off, z - rz * off); }
+      }
+    }
+  }
+  for (let k = 0; k < W * H; k++) { const c = comp[k]; if (c >= 0 && seaVote[c] > landVote[c]) seaSide[k] = 1; }
+  // 海沿いの道の路肩は、海岸線のすぐ外まで護岸の斜面が続く。海面は平らなので、標高 0.6m 以上で
+  // 隣との高低差が 0.8m を越えるマスは護岸とみなして陸に残す (水にすると路面が橋として持ち上がる)。
+  const onSlope = k => {
+    const i = k % W, j = (k - i) / W;
+    let lo = raw[k], hi = raw[k];
+    for (let jj = Math.max(0, j - 1); jj <= Math.min(H - 1, j + 1); jj++) for (let ii = Math.max(0, i - 1); ii <= Math.min(W - 1, i + 1); ii++) {
+      const h = raw[jj * W + ii];
+      if (h < lo) lo = h; else if (h > hi) hi = h;
+    }
+    return hi - lo > 0.8;
+  };
+  let sea = 0, high = 0;
+  for (let k = 0; k < W * H; k++) {
+    if (wall[k]) {
+      // 海岸線のセルは、4 近傍に海が 2 つ以上あれば海にする
+      const i = k % W, j = (k - i) / W;
+      let n = 0;
+      for (const [di, dj] of N4) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < W && jj < H && seaSide[jj * W + ii] === 1) n++; }
+      if (n < 2) continue;
+      seaSide[k] = 2;
+    } else if (!seaSide[k]) continue;
+    if (raw[k] >= SEA_MAX_H || (raw[k] >= 0.6 && onSlope(k))) { high++; continue; }
+    isWater[k] = 1; sea++;
+  }
+  // 海岸線が入り江の口を横切っていたり、磯を大きく囲んでいたりする所があるので、海に続く
+  // 標高 0.3m 未満の所は海岸線から 60m まで海にする。低い街まで広がらないよう、鞆の沖の海面
+  // (DEM にちょうど 0.00m の真っ平らな面として入っている) が 40m 以内にある所に限る。
+  const INLET_MAX_H = 0.3, INLET_REACH = 12, SURFACE_REACH = 8;
+  const nearSurface = new Uint8Array(W * H);
+  for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
+    let flat = true;
+    for (let jj = j - 1; flat && jj <= j + 1; jj++) for (let ii = i - 1; ii <= i + 1; ii++) {
+      const k = jj * W + ii;
+      if (hcnt[k] === 0 || Math.abs(raw[k]) > 0.005) { flat = false; break; }
+    }
+    if (!flat) continue;
+    for (let jj = Math.max(0, j - SURFACE_REACH); jj <= Math.min(H - 1, j + SURFACE_REACH); jj++)
+      nearSurface.fill(1, jj * W + Math.max(0, i - SURFACE_REACH), jj * W + Math.min(W - 1, i + SURFACE_REACH) + 1);
+  }
+  let front = [], inlet = 0;
+  for (let k = 0; k < W * H; k++) if (seaSide[k] && isWater[k]) front.push(k);
+  for (let d = 0; d < INLET_REACH; d++) {
+    const next = [];
+    for (const k of front) {
+      const i = k % W, j = (k - i) / W;
+      for (const [di, dj] of N4) {
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
+        const kk = jj * W + ii;
+        if (isWater[kk] || raw[kk] >= INLET_MAX_H || !nearSurface[kk]) continue;
+        isWater[kk] = 1; seaSide[kk] = 2; inlet++; next.push(kk);
+      }
+    }
+    front = next;
+  }
+  console.log(`海に続く入り江と磯 ${inlet} セルを海にしました`);
+  console.log(`海岸線で区切った領域 ${nComp} 個のうち海 ${seaVote.filter((v, c) => v > landVote[c]).length} 個、海 ${sea} セル (海側の防波堤・岩・護岸 ${high} セルは陸)`);
 }
 
 // 芦田川は河口堰で水位が T.P. 1.8m に保たれていて、DEM の標高だけでは市街地と
@@ -274,9 +397,8 @@ for (let k = 0; k < W * H; k++) {
 // 重ねて水にする。橋の桁が DEM に入っている所まで沈めないよう、標高の上限をつける。
 {
   const RIVER_MAX_H = 6;   // これより高い所は橋・堰・堤防とみなして水にしない
-  const water = JSON.parse(readFileSync('data/water.json', 'utf8')).polygons;
   let filled = 0;
-  for (const poly of water) {
+  for (const poly of water.polygons) {
     const xs = [], zs = [];
     for (const [la, lo] of poly.ring) { const [x, z] = toXZ(la, lo); xs.push((x - xMin) / CELL); zs.push((z - zMin) / CELL); }
     const n = xs.length;
@@ -304,25 +426,59 @@ for (let k = 0; k < W * H; k++) {
   }
   console.log(`OSM の水面の輪郭で ${filled} セルを水にしました`);
 }
-const budget = new Uint8Array(W * H);
-const stack = [];
-for (let k = 0; k < W * H; k++) if (isWater[k] === 1) { budget[k] = 3; stack.push(k); }
-while (stack.length) {
-  const k = stack.pop();
-  const i = k % W, j = (k - i) / W;
-  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-    const ii = i + di, jj = j + dj;
-    if (ii < 0 || jj < 0 || ii >= W || jj >= H) continue;
-    const kk = jj * W + ii;
-    if (isWater[kk] === 3 && budget[k] > 1) { isWater[kk] = 1; budget[kk] = budget[k] - 1; stack.push(kk); }
+
+// 水路: 干拓地の幅 10〜15m の水路は輪郭が無く、中心線だけがある。線から 15m 以内で、
+// 周り (105m 四方の中央値) より 0.6m 以上低い溝を水にする。線だけの細い側溝は DEM に
+// 溝として現れないので、ここで自然に落ちる。50 セルより小さい切れ端は、堤防の脇のくぼみ
+// などで水路ではないので、ほかの水面につながっていなければ捨てる。
+{
+  const REACH = 3, AROUND = 10, MAX_H = 0.3, DEPTH = 0.6, MIN_CELLS = 50;
+  const ditch = new Uint8Array(W * H);
+  const near = new Uint8Array(W * H);
+  for (const line of water.channels) walk(line, CELL, (i, j) => {
+    for (let jj = Math.max(0, j - REACH); jj <= Math.min(H - 1, j + REACH); jj++)
+      for (let ii = Math.max(0, i - REACH); ii <= Math.min(W - 1, i + REACH); ii++) near[jj * W + ii] = 1;
+  });
+  let dug = 0;
+  for (let k = 0; k < W * H; k++) {
+    if (!near[k] || isWater[k] || seaSide[k] || raw[k] >= MAX_H) continue;
+    const i = k % W, j = (k - i) / W, around = [];
+    for (let jj = Math.max(0, j - AROUND); jj <= Math.min(H - 1, j + AROUND); jj++)
+      for (let ii = Math.max(0, i - AROUND); ii <= Math.min(W - 1, i + AROUND); ii++) around.push(raw[jj * W + ii]);
+    around.sort((a, b) => a - b);
+    if (around[around.length >> 1] - raw[k] >= DEPTH) ditch[k] = 1;
   }
+  for (let k0 = 0; k0 < W * H; k0++) {
+    if (ditch[k0] !== 1) continue;
+    const part = [k0];
+    ditch[k0] = 2;
+    let joined = false;
+    for (let q = 0; q < part.length; q++) {
+      const i = part[q] % W, j = (part[q] - i) / W;
+      for (let jj = Math.max(0, j - 1); jj <= Math.min(H - 1, j + 1); jj++) for (let ii = Math.max(0, i - 1); ii <= Math.min(W - 1, i + 1); ii++) {
+        const kk = jj * W + ii;
+        if (ditch[kk] === 1) { ditch[kk] = 2; part.push(kk); } else if (!ditch[kk] && isWater[kk]) joined = true;
+      }
+    }
+    if (part.length < MIN_CELLS && !joined) continue;
+    for (const k of part) isWater[k] = 1;
+    dug += part.length;
+  }
+  console.log(`OSM の水路の線で ${dug} セルを水にしました`);
 }
+
+// ゲームは標高 -0.4m (src/terrain.ts の WATER_LEVEL) に 1 枚の水面を敷くので、それより低い陸は
+// 水の下に隠れてしまう。干拓地の低い街はこの高さまで持ち上げる (最大 1m ほど)。
+const LAND_MIN_H = -0.1;
+let lifted = 0;
 const heights = new Int16Array(W * H);
-let water = 0;
+let waterCells = 0;
 for (let k = 0; k < W * H; k++) {
-  if (isWater[k] === 1) { heights[k] = -32768; water++; continue; }
-  heights[k] = Math.round(raw[k] * 10);
+  if (isWater[k] === 1) { heights[k] = -32768; waterCells++; continue; }
+  if (raw[k] < LAND_MIN_H) lifted++;
+  heights[k] = Math.round(Math.max(raw[k], LAND_MIN_H) * 10);
 }
+console.log(`水面より低い陸 ${lifted} セルを ${LAND_MIN_H}m まで持ち上げました`);
 // 孤立した水セル/陸セルのノイズ除去 (3x3多数決)
 const cleaned = new Int16Array(heights);
 for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
@@ -336,7 +492,7 @@ for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
   else if (heights[k] !== -32768 && w >= 7) cleaned[k] = -32768;
 }
 // 海の中に残る浅瀬 (DEM に 0.3-1.5m の細長い帯として入っている) は水面へ戻す。
-// 周囲をすべて水に囲まれた小さな陸のうち、最高点が 1.5m 未満のものが対象。
+// 海岸線の海側で、周囲をすべて水に囲まれた小さな陸のうち、最高点が 1.5m 未満のものが対象。
 // 弁天島・仙酔島は 1.5m より高いので残る。
 {
   const seen = new Uint8Array(W * H);
@@ -345,10 +501,11 @@ for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
     if (seen[k0] || cleaned[k0] === -32768) continue;
     const comp = [k0];
     seen[k0] = 1;
-    let top = -Infinity, touchesEdge = false;
+    let top = -Infinity, touchesEdge = false, inland = false;
     for (let q = 0; q < comp.length; q++) {
       const k = comp[q], i = k % W, j = (k - i) / W;
       top = Math.max(top, cleaned[k]);
+      if (!seaSide[k]) inland = true;
       if (i === 0 || j === 0 || i === W - 1 || j === H - 1) touchesEdge = true;
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ii = i + di, jj = j + dj;
@@ -359,7 +516,7 @@ for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
         comp.push(kk);
       }
     }
-    if (comp.length > 4000 || touchesEdge || top >= 15) continue;
+    if (comp.length > 4000 || touchesEdge || inland || top >= 15) continue;
     for (const k of comp) cleaned[k] = -32768;
     removed += comp.length;
   }
@@ -367,4 +524,4 @@ for (let j = 1; j < H - 1; j++) for (let i = 1; i < W - 1; i++) {
 }
 writeFileSync('public/data/terrain.bin', Buffer.from(cleaned.buffer));
 writeFileSync('public/data/terrain.json', JSON.stringify({ w: W, h: H, cell: CELL, x0: xMin, z0: zMin, water: -32768, scale: 0.1 }));
-console.log('terrain written, water cells', water, 'of', W * H);
+console.log('terrain written, water cells', waterCells, 'of', W * H);
